@@ -1,0 +1,31 @@
+# NEVER commit proprietary firmware or device-specific / secret images.
+# These are OEM-copyrighted and/or contain per-device keys — publishing them
+# is both copyright infringement and a security risk.
+
+# Full/partial eMMC dumps and partition images
+*.img
+*.img.gz
+*.img.xz
+*.fex
+*.bin
+
+# Named device images (belt-and-suspenders)
+emmc-*.img
+super*.img
+system*.img
+vendor*.img
+boot.img
+recovery.img
+vbmeta*
+
+# Per-device secrets / keys
+*keys*
+private*
+
+# Maintainer's personal brand asset
+bootanimation.zip
+
+# Scratch
+*.bak
+*.bak.*
+*~
