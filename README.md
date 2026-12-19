@@ -1,18 +1,51 @@
-# Reviving & Modernizing an Allwinner A133 Tablet: FEL Recovery + LineageOS 20 (a64) GSI
+# Unbrick + Modernize an Allwinner A133 Tablet: FEL Recovery + LineageOS 20 (a64) GSI
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+![SoC: Allwinner A133 / sun50iw10](https://img.shields.io/badge/SoC-Allwinner%20A133%20%C2%B7%20sun50iw10-blue)
+![ROM: LineageOS 20 / Android 13](https://img.shields.io/badge/ROM-LineageOS%2020%20%C2%B7%20Android%2013-orange)
+![ABI: arm32_binder64 / a64](https://img.shields.io/badge/ABI-arm32__binder64%20%C2%B7%20a64-lightgrey)
 
 A field-tested guide for taking a bricked/bootlooping **Allwinner A133** (`sun50iw10p1`)
-Android 10 Go tablet and turning it into a patched, de-Googled **LineageOS 20 (Android 13)**
-tablet with working microG — using only open tooling, no vendor flash utility, and a fully
-reversible pipeline.
+Android 10 (Go edition) tablet and turning it into a patched, de-Googled **LineageOS 20
+(Android 13)** tablet with **working microG** — using only open tooling, no vendor flash
+utility, and a fully reversible pipeline.
 
-Written up from a real recovery of a Winsing WSTB10M, but the method applies to most A133
-tablets (Pritom, Teclast P85-class boards, and similar budget A133 units).
+Written up from a real recovery of a **Winsing WSTB10M**, but the method applies to most
+A133 (`sun50iw10`) tablets — the chip is sold under many budget brands, so match on the
+**chipset, not the brand name**.
+
+## Does this apply to my tablet?
+
+Yes, if any of these match:
+
+- Chipset reported as **Allwinner A133**, **sun50iw10**, or **sun50iw10p1** (FEL SoC ID `0x1855`)
+- Ships with **Android 10 (Go edition)**, 32-bit userspace
+- **Stuck in a bootloop at the charging / boot animation**, or you just want off stock Android 10
+- Wi-Fi/BT chip is an Allwinner **XR829** or **AW859A**
+
+## Contents
+
+- [Read this first](#read-this-first) — warnings
+- [What this gets you](#what-this-gets-you)
+- [Why A13, and the GSI variant choices](#why-a13-and-the-gsi-variant-choices)
+- [Tools you'll need](#tools-youll-need)
+- [Scripts in this repo](#scripts-in-this-repo)
+- [Phase 0 — Full backup via FEL + UMS](#phase-0--full-backup-via-fel--u-boot-ums)
+- [Phase 1 — Unlock the bootloader](#phase-1--unlock-the-bootloader)
+- [Phase 2 — Disable AVB / vbmeta](#phase-2--disable-avb--vbmeta-verification)
+- [Phase 3 — Get the GSI](#phase-3--get-the-gsi)
+- [Phase 4 — Prepare the system image](#phase-4--prepare-the-system-image-grow-un-share-inject-shrink)
+- [Phase 5 — Rebuild the super partition](#phase-5--rebuild-the-super-partition)
+- [Phase 6 — Flash and wipe](#phase-6--flash-and-wipe)
+- [Partition map reference](#partition-map-reference-winsing-wstb10m-a133--yours-may-differ)
+- [Gotchas learned the hard way](#gotchas-learned-the-hard-way)
+- [Credits](#credits)
 
 ---
 
-## ⚠️ Read this first
+## Read this first
 
-- **This can brick your device if you deviate.** You do it at your own risk.
+- ⚠️ **This can brick your device if you deviate.** You do it at your own risk.
 - **Make the full backup in Phase 0 before anything else.** It is your only way back.
 - **Do NOT re-lock the bootloader after disabling vbmeta.** A locked bootloader + disabled
   verification = hard brick. Leave it unlocked (orange state).
@@ -30,7 +63,7 @@ tablets (Pritom, Teclast P85-class boards, and similar budget A133 units).
   dependent apps work **without** GApps or Magisk.
 - A current-ish security patch level on the system/framework side (far newer than stock A10).
 
-## Why A13, and why these exact GSI variant choices
+## Why A13, and the GSI variant choices
 
 This is the part most guides get wrong, so spend a minute here:
 
@@ -66,6 +99,24 @@ On a Linux host:
 > **Heads-up for hardened/immutable hosts (secureblue, Fedora Atomic, etc.):** loop-mounting
 > ext4 images is often blocked, and root actions may need interactive polkit auth. This guide
 > uses **`debugfs`** for all image injection specifically so you never need to loop-mount.
+
+---
+
+## Scripts in this repo
+
+Convenience wrappers for the steps below. **Review before running** — paths and sizes are
+examples; set them for your own device.
+
+- [`scripts/build_lineage_tuned.sh`](scripts/build_lineage_tuned.sh) — the real, tested build:
+  pristine LineageOS 20 a64 → un-share → inject tuned `build.prop` + boot animation → shrink to fit.
+- [`scripts/make-super.sh`](scripts/make-super.sh) — pack the tuned system + stock vendor into a
+  new dynamic `super` with `lpmake`.
+- [`scripts/flash.sh`](scripts/flash.sh) — flash `super` over the UMS gadget (optional clean-wipe).
+- [`scripts/bootanim-loop-until-boot.sh`](scripts/bootanim-loop-until-boot.sh) — set a custom boot
+  animation to loop until boot completes.
+- [`scripts/build_tuned_system.sh`](scripts/build_tuned_system.sh) +
+  [`scripts/drop_lowram.sh`](scripts/drop_lowram.sh) — the earlier **TrebleDroid** path, kept for
+  reference (note the `low_ram` warning inside — it broke the launcher on this 2GB device).
 
 ---
 
@@ -258,6 +309,9 @@ sudo dd if=/dev/zero of=/dev/sda<udisk>    bs=4M  count=64
 
 Unplug, power off fully, boot. First boot rebuilds the ART cache and can take several minutes.
 
+> **Tip:** a system-only change (new `build.prop`, new boot animation) only needs the `super`
+> re-flash — skip the misc/metadata/userdata wipe and your apps and settings survive.
+
 ---
 
 ## Partition map reference (Winsing WSTB10M, A133 — yours may differ)
@@ -309,5 +363,11 @@ layout:
 - **LineageOS** — the ROM and the built-in microG signature spoofing.
 - **linux-sunxi** community & **sunxi-tools** — FEL tooling and A133 knowledge.
 
-Contributions/corrections welcome. License this however you like (CC-BY-SA or MIT suggested so
-others can adapt it).
+Contributions and corrections welcome — open an issue or PR. Licensed under [MIT](LICENSE).
+
+---
+
+<sub>Keywords: Allwinner A133, sun50iw10, sun50iw10p1, unbrick, bootloop, charging animation
+loop, FEL mode, sunxi-fel, U-Boot UMS, GSI, arm32_binder64, a64, LineageOS 20, Android 13,
+Treble, microG, no GApps, no Magisk, debugfs, lpmake, dynamic partitions, vbmeta, Winsing
+WSTB10M.</sub>
